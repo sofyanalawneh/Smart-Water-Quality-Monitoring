@@ -9,3 +9,5 @@ libraryDependencies ++= Seq(
   "org.apache.kafka" % "kafka-clients" % "3.9.1",
   "com.fasterxml.jackson.core" % "jackson-databind" % "2.17.3"
 )
+
+Compile / unmanagedSourceDirectories += baseDirectory.value / "producer"
