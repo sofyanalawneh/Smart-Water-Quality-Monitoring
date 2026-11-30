@@ -1,0 +1,11 @@
+
+ThisBuild / scalaVersion := "2.13.18"
+
+name := "smart-water-quality-monitoring"
+
+version := "0.1.0"
+
+libraryDependencies ++= Seq(
+  "org.apache.kafka" % "kafka-clients" % "3.9.1",
+  "com.fasterxml.jackson.core" % "jackson-databind" % "2.17.3"
+)
