@@ -10,7 +10,10 @@ import java.time.Instant
 object MongoDBStorage {
 
   // MongoDB configuration
-  private val mongoUri = "mongodb://localhost:27018"
+  private val mongoUri = sys.env.getOrElse(
+  "MONGO_URI",
+  "mongodb://localhost:27018"
+)
   private val mongoClient = MongoClient(mongoUri)
 
   private val database =
