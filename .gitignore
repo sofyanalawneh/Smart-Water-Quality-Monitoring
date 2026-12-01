@@ -5,6 +5,9 @@
 *.ipr
 *.iws
 
+# VS Code
+.vscode/
+
 # Scala / sbt build files
 target/
 project/target/
@@ -13,8 +16,9 @@ project/project/
 .bloop/
 .metals/
 .scala-build/
+project/metals.sbt
 
-# Python (legacy)
+# Python
 __pycache__/
 *.pyc
 .venv/
@@ -33,6 +37,9 @@ metastore_db/
 spark-warehouse/
 checkpoint/
 checkpoints/
+
+# Generated analytics results
+analytics/results/
 
 # Logs
 *.log

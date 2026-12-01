@@ -1,0 +1,16 @@
+FROM eclipse-temurin:17-jdk-jammy
+
+RUN apt-get update && \
+    apt-get install -y curl ca-certificates procps && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN curl -fSL https://archive.apache.org/dist/spark/spark-3.5.7/spark-3.5.7-bin-hadoop3-scala2.13.tgz \
+    -o /tmp/spark.tgz && \
+    mkdir -p /opt/spark && \
+    tar -xzf /tmp/spark.tgz -C /opt/spark --strip-components=1 && \
+    rm /tmp/spark.tgz
+
+ENV SPARK_HOME=/opt/spark
+ENV PATH="/opt/spark/bin:${PATH}"
+
+WORKDIR /app

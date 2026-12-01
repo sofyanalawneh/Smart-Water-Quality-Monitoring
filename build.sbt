@@ -11,3 +11,10 @@ libraryDependencies ++= Seq(
 )
 
 Compile / unmanagedSourceDirectories += baseDirectory.value / "producer"
+libraryDependencies += "org.mongodb.scala" %% "mongo-scala-driver" % "5.6.1"
+
+Compile / unmanagedSourceDirectories += baseDirectory.value / "database"
+libraryDependencies += "org.apache.spark" %% "spark-sql" % "3.5.7"
+
+Compile / unmanagedSourceDirectories += baseDirectory.value / "analytics"
+libraryDependencySchemes += "com.github.luben" % "zstd-jni" % VersionScheme.Always
