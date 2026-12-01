@@ -11,3 +11,6 @@ libraryDependencies ++= Seq(
 )
 
 Compile / unmanagedSourceDirectories += baseDirectory.value / "producer"
+libraryDependencies += "org.mongodb.scala" %% "mongo-scala-driver" % "5.6.1"
+
+Compile / unmanagedSourceDirectories += baseDirectory.value / "database"
