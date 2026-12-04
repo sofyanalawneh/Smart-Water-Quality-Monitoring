@@ -14,12 +14,18 @@ libraryDependencies ++= Seq(
   // JSON
   "com.fasterxml.jackson.core" % "jackson-databind" % "2.15.2",
 
-  // MongoDB
+  // MongoDB Scala Driver
   "org.mongodb.scala" %% "mongo-scala-driver" % "5.6.1",
 
   // Spark SQL and Streaming
   "org.apache.spark" %% "spark-sql" % "3.5.7",
-  "org.apache.spark" %% "spark-sql-kafka-0-10" % "3.5.7"
+  "org.apache.spark" %% "spark-sql-kafka-0-10" % "3.5.7",
+
+  // MongoDB Spark Connector
+  "org.mongodb.spark" %% "mongo-spark-connector" % "10.7.0",
+
+  // Align MongoDB Driver Versions
+  "org.mongodb" % "mongodb-driver-sync" % "5.6.1"
 )
 
 // Scala source directories
