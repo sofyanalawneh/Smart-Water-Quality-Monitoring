@@ -2,19 +2,23 @@
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.functions._
+
 import java.nio.file.{Files, Paths, StandardCopyOption}
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+
+import scala.jdk.CollectionConverters._
+import scala.util.control.NonFatal
 
 object WaterQualityAnalytics {
 
   // Safely publish a complete analytics snapshot
   def saveSnapshot(
-    generalStats: DataFrame,
-    qualityStatus: DataFrame,
-    sensorStats: DataFrame,
-    alertFrequency: DataFrame
-  ): Unit = {
+                    generalStats: DataFrame,
+                    qualityStatus: DataFrame,
+                    sensorStats: DataFrame,
+                    alertFrequency: DataFrame
+                  ): Unit = {
 
     val directory = Paths.get("analytics/results")
 
@@ -52,6 +56,73 @@ object WaterQualityAnalytics {
     } finally {
       Files.deleteIfExists(temporaryFile)
     }
+  }
+
+  // Automatically calculate Count-Min Sketch from
+  // the same MongoDB readings used by Spark SQL
+  def runCountMinSketch(data: DataFrame): Unit = {
+
+    println("===== Count-Min Sketch Analytics =====")
+
+    val sketch = new CountMinSketch(
+      width = 2048,
+      depth = 5
+    )
+
+    val alerts = data
+      .filter(col("is_abnormal") === true)
+      .select(
+        explode(
+          split(
+            coalesce(col("alert_category"), lit("")),
+            ";"
+          )
+        ).as("alert")
+      )
+      .select(trim(col("alert")).as("alert"))
+      .filter(
+        col("alert").isNotNull &&
+          col("alert") =!= "" &&
+          col("alert") =!= "Normal"
+      )
+
+    // Process alerts incrementally on the driver
+    // without collecting all events into an array
+    val iterator = alerts.toLocalIterator().asScala
+
+    val exact = scala.collection.mutable
+      .Map.empty[String, Long]
+
+    iterator.foreach { row =>
+
+      val category = row.getAs[String]("alert")
+
+      sketch.add(category)
+
+      exact.update(
+        category,
+        exact.getOrElse(category, 0L) + 1L
+      )
+    }
+
+    println(s"Individual alert events: ${sketch.total}")
+    println(s"CMS memory: ${sketch.memoryBytes} bytes")
+
+    println("Alert Frequency Comparison")
+    println("--------------------------------")
+
+    exact.toSeq.sortBy(_._1).foreach {
+      case (category, count) =>
+
+        val estimated = sketch.estimate(category)
+
+        println(
+          s"$category | Exact: $count | CMS: $estimated"
+        )
+    }
+
+    println("Count-Min Sketch updated successfully!")
+    println("================================")
   }
 
   def analyze(data: DataFrame): Unit = {
@@ -141,7 +212,7 @@ object WaterQualityAnalytics {
 
       alertFrequency.show(false)
 
-      // Publish all analytics together
+      // Publish original Spark SQL analytics
       saveSnapshot(
         generalStats,
         qualityStatus,
@@ -152,6 +223,20 @@ object WaterQualityAnalytics {
       println("================================")
       println("Analytics snapshot exported successfully!")
       println("================================")
+
+      // Run CMS automatically after publishing
+      // Do not interrupt dashboard updates if CMS fails
+      try {
+
+        runCountMinSketch(cachedData)
+
+      } catch {
+        case NonFatal(error) =>
+          System.err.println(
+            s"Count-Min Sketch update failed: ${error.getMessage}"
+          )
+          error.printStackTrace()
+      }
 
     } finally {
       cachedData.unpersist()

@@ -1,7 +1,9 @@
 
-import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types._
+
+import scala.jdk.CollectionConverters._
 
 object KafkaWaterQualityStreaming {
 
@@ -10,11 +12,11 @@ object KafkaWaterQualityStreaming {
     val spark = SparkSession.builder()
       .appName("Smart Water Quality - Kafka Streaming")
       .master("local[*]")
+      .config("spark.sql.session.timeZone", "UTC")
       .getOrCreate()
 
     spark.sparkContext.setLogLevel("ERROR")
 
-    // Schema matching the water quality dataset
     val schema = StructType(Seq(
       StructField("timestamp", StringType, true),
       StructField("sensor_id", StringType, true),
@@ -26,7 +28,7 @@ object KafkaWaterQualityStreaming {
       StructField("is_abnormal", BooleanType, true)
     ))
 
-    // Read streaming data from Kafka
+    // Read sensor messages from Kafka
     val kafkaData = spark.readStream
       .format("kafka")
       .option("kafka.bootstrap.servers", "127.0.0.1:19092")
@@ -35,7 +37,6 @@ object KafkaWaterQualityStreaming {
       .option("failOnDataLoss", "false")
       .load()
 
-    // Convert Kafka JSON messages into structured columns
     val parsedData = kafkaData
       .selectExpr("CAST(value AS STRING) AS json")
       .select(from_json(col("json"), schema).as("data"))
@@ -46,7 +47,7 @@ object KafkaWaterQualityStreaming {
           col("event_time").isNotNull
       )
 
-    // Detect abnormal water quality readings
+    // Existing alert detection
     val alerts = parsedData
       .filter(col("is_abnormal") === true)
       .select(
@@ -59,7 +60,6 @@ object KafkaWaterQualityStreaming {
         "alert_category"
       )
 
-    // Display alerts in the console
     val alertQuery = alerts.writeStream
       .format("console")
       .outputMode("append")
@@ -67,7 +67,7 @@ object KafkaWaterQualityStreaming {
       .option("checkpointLocation", "checkpoints/alerts")
       .start()
 
-    // Window-based analytics with watermark
+    // Existing window-based analytics
     val windowStats = parsedData
       .withWatermark("event_time", "2 minutes")
       .groupBy(
@@ -84,7 +84,6 @@ object KafkaWaterQualityStreaming {
         avg("temperature").as("avg_temperature")
       )
 
-    // Display updated window statistics
     val statsQuery = windowStats.writeStream
       .format("console")
       .outputMode("update")
@@ -92,8 +91,60 @@ object KafkaWaterQualityStreaming {
       .option("checkpointLocation", "checkpoints/window_stats")
       .start()
 
+    // Save Kafka sensor readings into MongoDB
+    // Use a separate checkpoint for the MongoDB streaming sink
+    val mongoQuery = parsedData.writeStream
+      .foreachBatch { (batch: DataFrame, batchId: Long) =>
+
+        val validBatch = batch.filter(
+          col("ph").isNotNull &&
+            col("turbidity").isNotNull &&
+            col("tds").isNotNull &&
+            col("temperature").isNotNull &&
+            col("is_abnormal").isNotNull
+        )
+
+        val rows = validBatch.toLocalIterator().asScala
+
+        // Save in bounded chunks rather than collecting
+        // the entire micro-batch into driver memory
+        rows.grouped(500).foreach { chunk =>
+
+          val readings = chunk.map { row =>
+
+            val timestamp = row
+              .getAs[java.sql.Timestamp]("event_time")
+              .toInstant
+              .toString
+
+            MongoDBStorage.WaterReading(
+              timestamp = timestamp,
+              sensor_id = row.getAs[String]("sensor_id"),
+              ph = row.getAs[Double]("ph"),
+              turbidity = row.getAs[Double]("turbidity"),
+              tds = row.getAs[Double]("tds"),
+              temperature = row.getAs[Double]("temperature"),
+              alert_category =
+                Option(row.getAs[String]("alert_category"))
+                  .getOrElse("Normal"),
+              is_abnormal = row.getAs[Boolean]("is_abnormal")
+            )
+          }.toSeq
+
+          MongoDBStorage.saveBatch(readings)
+        }
+
+        println(s"MongoDB streaming batch $batchId completed")
+      }
+      .option(
+        "checkpointLocation",
+        "checkpoints/mongodb_sensor_readings"
+      )
+      .start()
+
     println("Kafka Spark Structured Streaming started")
     println("Listening to topic: water-quality")
+    println("MongoDB streaming storage enabled")
 
     spark.streams.awaitAnyTermination()
   }
